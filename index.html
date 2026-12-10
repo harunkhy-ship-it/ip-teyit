@@ -620,6 +620,9 @@
           <button type="button" id="yk-ekle-kaldir" hidden>Eklenen adımı kaldır</button>
         </div>
         <p class="not" id="yk-sira-yazi" style="margin:6px 0 0"></p>
+        <div class="yk-dugmeler" style="margin-top:12px">
+          <button type="button" class="tehlike" id="yk-sifirla">⟲ Rota kartını sıfırla (en baştan başlat)</button>
+        </div>
         <div id="yk-onay" hidden>
           <div id="yk-ekle-alan" hidden>
             <input type="text" id="yk-ekle-ad" maxlength="80" autocomplete="off" placeholder="Eklenecek adımın adı (ör. Hassas Taşlama)"
@@ -635,6 +638,11 @@
               <div id="yk-adim-adet-liste"></div>
               <p class="not" style="margin:6px 0 0">Değiştirdiğiniz her adım için ayrı «Adet düzeltme» kaydı yazılır (eski kayıtlar silinmez). Adım adedi iş emri adedinden büyük olamaz.</p>
             </div>
+          </div>
+          <div id="yk-sifir-alan" hidden>
+            <p class="not" id="yk-sifir-not" style="margin:8px 0 0; color:var(--hata)"></p>
+            <input type="text" id="yk-sifir-onay" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   style="width:100%; margin-top:8px; font:inherit; padding:10px; border-radius:8px; border:1px solid var(--cizgi2); background:var(--yuzey); color:var(--ink); box-sizing:border-box">
           </div>
           <textarea id="yk-gerekce" maxlength="300" placeholder="Gerekçe (zorunlu)"></textarea>
           <div class="yk-dugmeler" style="margin-top:8px">
@@ -1663,6 +1671,7 @@
     $("#yk-adet-etiket").textContent = islem.ieAdet ? "İş emrinin doğru adedi (plan)" : "Adımın doğru toplam iyi adedi";
     $("#yk-adim-adet").hidden = !islem.ieAdet;
     if (islem.ieAdet) ykAdimAdetCiz();
+    $("#yk-sifir-alan").hidden = !islem.sifirla;
     $("#yk-onay").hidden = false; $("#yk-hata").hidden = true;
     $("#yk-gerekce").value = ""; $("#yk-gerekce").focus();
     $("#yk-gonder").textContent = islem.ekle === "YAP" ? "Onayla: " + islem.yazi + " sonrasına adım ekle"
@@ -1672,6 +1681,7 @@
       : islem.sira === "TASI" ? "Onayla: " + islem.yazi
       : islem.sira === "GERIAL" ? "Onayla: sıra değişikliğini geri al"
       : islem.ieAdet ? "Onayla: iş emri adedini düzelt"
+      : islem.sifirla ? "Onayla: rota kartını sıfırla (tüm kayıtlar kalkar)"
       : islem.durum === "ADET" ? "Onayla: adım adedini düzelt"
       : islem.durum === "IPTAL" ? "Onayla: adımı iptal et"
       : islem.iptalKaldir ? "Onayla: iptali kaldır" : "Onayla: son kaydı geri al";
@@ -2143,7 +2153,50 @@
     var u = secili && sunucu.adimlar[secili[0]];
     if (u && u.son_kid) ykBasla({ durum: "GERIAL", ref: u.son_kid });
   });
-  $("#yk-vazgec").addEventListener("click", function () { ykIslem = null; $("#yk-onay").hidden = true; $("#yk-ekle-alan").hidden = true; $("#yk-adet-alan").hidden = true; });
+  $("#yk-vazgec").addEventListener("click", function () { ykIslem = null; $("#yk-onay").hidden = true; $("#yk-ekle-alan").hidden = true; $("#yk-adet-alan").hidden = true; $("#yk-sifir-alan").hidden = true; });
+  /* Rota kartını sıfırla: rotada sorun çıkınca iş emri en baştan başlar. Sunucu bu iş emrinin tüm saha kayıtlarını
+     ve sıra / paralel / eklenen adım kayıtlarını «Sıfırlanan Kayıtlar» sayfasına taşır (arşiv); rota kartı düzeltmesi kalır. */
+  $("#yk-sifirla").addEventListener("click", function () {
+    if (!is) return;
+    ykBasla({ sifirla: true });
+    var n = Object.keys(sunucu.adimlar || {}).filter(function (k) { return sunucu.adimlar[k].durum; }).length;
+    $("#yk-sifir-not").textContent = "Dikkat: " + is.ie + " iş emrinin TÜM kayıtları (" + n + " adımdaki başlama, duraklama, adet, " +
+      "iptal, malzeme kayıtları) ve sıra / paralel / eklenen adım değişiklikleri kaldırılır; iş emri hiç kayıt girilmemiş gibi " +
+      "baştan başlar. Kaldırılanlar «Sıfırlanan Kayıtlar» sayfasında saklanır. Onay için iş emri numarasını aynen yazın:";
+    $("#yk-sifir-onay").value = ""; $("#yk-sifir-onay").placeholder = is.ie;
+    setTimeout(function () { try { $("#yk-sifir-onay").focus(); } catch (e) {} }, 50);
+  });
+  function ykSifirlaGonder(g, grk, b, h) {
+    var onay = $("#yk-sifir-onay").value.trim();
+    if (onay.toLocaleUpperCase("tr-TR") !== is.ie.toLocaleUpperCase("tr-TR")) {
+      h.textContent = "Onay için iş emri numarasını aynen yazın (" + is.ie + ")."; h.hidden = false; $("#yk-sifir-onay").focus(); return;
+    }
+    if (grk.length < 3) { h.textContent = "Gerekçe yazın."; h.hidden = false; return; }
+    b.disabled = true;
+    var ie = is.ie;
+    servisPost({ islem: "rotaSifirla", jeton: g.jeton, ie: ie, gerekce: grk, onay: onay }).then(function (r) {
+      b.disabled = false;
+      if (!r || !r.ok) {
+        if (r && r.hata === "giris_gerekli") { girisSil(); girisGoster(); }
+        h.textContent = (r && r.mesaj) || "Sıfırlanamadı."; h.hidden = false; return;
+      }
+      // Bu telefondaki eski izler de silinir (yerel kayıtlar, bekleyen gönderimler, «rota gönderildi» işareti)
+      try {
+        localStorage.removeItem("muif-teyit:" + ie); localStorage.removeItem("muif-rota:" + ie);
+        kuyrukYaz(kuyrukOku().filter(function (q) { return String(q.metin || "").indexOf("|IE:" + ie + "|") < 0; }));
+      } catch (e) {}
+      satirRotali = false;
+      ykIslem = null; $("#yk-onay").hidden = true; $("#yk-sifir-alan").hidden = true;
+      sunucu.adimlar = r.adimlar || {}; sunucu.sira = r.siraY || null; sunucu.paralel = r.paralel || [];
+      sunucu.eklenen = r.eklenen || []; sunucu.zaman = Date.now(); sunucu.hal = "tamam";
+      if (r.rota !== undefined) rotaKartiUygula(r.rota);
+      siraUygula(); adetOzetiCiz(); yenidenCiz();
+      $("#yk-yazi").textContent = "Rota kartı sıfırlandı (" + r.no + "): " + r.kayit + " kayıt" +
+        (r.sira ? " ve " + r.sira + " sıra kaydı" : "") + " arşive taşındı. İş emri en baştan başlıyor.";
+    }).catch(function () {
+      b.disabled = false; h.textContent = "Bağlantı yok; yönetici işlemleri çevrimiçi yapılır."; h.hidden = false;
+    });
+  }
   /* İş emri adedi düzeltilirken işlem adımlarının toplam iyi adetleri de aynı ekrandan düzeltilir
      (kaydı olan, iptal edilmemiş adımlar). Her değişen adım ayrı «Adet düzeltme» kaydı olur. */
   function ykAdimAdetCiz() {
@@ -2212,6 +2265,7 @@
       h.textContent = "Eklenecek adımın adını yazın."; h.hidden = false; $("#yk-ekle-ad").focus(); return;
     }
     if (ykIslem.sira || ykIslem.paralel || ykIslem.ekle) { siraGonder(g, grk, b, h); return; }
+    if (ykIslem.sifirla) { ykSifirlaGonder(g, grk, b, h); return; }
     if (ykIslem.ieAdet) {
       var ya = parseInt($("#yk-adet-yeni").value, 10), adimlar = ykAdimAdetDegisen(), ieDegisti = String(ya) !== String(is.adet);
       if (!(ya > 0)) { h.textContent = "Geçerli bir iş emri adedi yazın."; h.hidden = false; return; }
