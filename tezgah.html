@@ -308,7 +308,7 @@
 
   function denetle() {
     var a = durumV && durumV.acik, simdi = Date.now(), ileri = simdi + 5 * 60000;
-    var geri = ((durumV && durumV.geri_sa) || 72) * 3600000;
+    var geri = ((durumV && durumV.geri_sa) || 4) * 3600000;
     var bas = a ? a.bas : kutu("#bas-tarih", "#bas-saat");
     var bitGerek = !!a || $("#bitti-var").checked, bit = bitGerek ? kutu("#bit-tarih", "#bit-saat") : null;
     if (!a) {
@@ -316,7 +316,8 @@
       if ($("#kod").value === "X99" && $("#aciklama").value.trim().length < 3) return "«Diğer» seçildiyse kısa açıklama yazın.";
       if (bas == null) return "Başlangıç tarih ve saatini girin.";
       if (bas > ileri) return "Başlangıç şu andan ileride olamaz.";
-      if (simdi - bas > geri) return "Başlangıç en çok " + Math.round(geri / 86400000) + " gün geriye girilebilir.";
+      if (new Date(bas).toDateString() !== new Date(simdi).toDateString() && simdi - bas > geri)
+        return "Geriye dönük başlangıç yalnız aynı gün (ya da en çok " + Math.round(geri / 3600000) + " saat önce) girilebilir. Önceki güne ait duruş için yöneticinize bildirin.";
     }
     if (bitGerek) {
       if (bit == null) return "Bitiş tarih ve saatini girin.";

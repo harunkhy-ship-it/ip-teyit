@@ -630,6 +630,11 @@
             <label class="alan" style="margin:8px 0 0"><span class="etiket" id="yk-adet-etiket">Adımın doğru toplam iyi adedi</span>
               <input type="number" id="yk-adet-yeni" inputmode="numeric" min="0" step="1"></label>
             <p class="not" id="yk-adet-not" style="margin:6px 0 0"></p>
+            <div id="yk-adim-adet" hidden style="margin-top:10px">
+              <p class="etiket" style="margin:0 0 4px">İşlem adımlarının adetleri <span style="font-weight:400">(kaydı olan adımlar · toplam iyi adet)</span></p>
+              <div id="yk-adim-adet-liste"></div>
+              <p class="not" style="margin:6px 0 0">Değiştirdiğiniz her adım için ayrı «Adet düzeltme» kaydı yazılır (eski kayıtlar silinmez). Adım adedi iş emri adedinden büyük olamaz.</p>
+            </div>
           </div>
           <textarea id="yk-gerekce" maxlength="300" placeholder="Gerekçe (zorunlu)"></textarea>
           <div class="yk-dugmeler" style="margin-top:8px">
@@ -1656,6 +1661,8 @@
     $("#yk-ekle-alan").hidden = islem.ekle !== "YAP";
     $("#yk-adet-alan").hidden = islem.durum !== "ADET" && !islem.ieAdet;
     $("#yk-adet-etiket").textContent = islem.ieAdet ? "İş emrinin doğru adedi (plan)" : "Adımın doğru toplam iyi adedi";
+    $("#yk-adim-adet").hidden = !islem.ieAdet;
+    if (islem.ieAdet) ykAdimAdetCiz();
     $("#yk-onay").hidden = false; $("#yk-hata").hidden = true;
     $("#yk-gerekce").value = ""; $("#yk-gerekce").focus();
     $("#yk-gonder").textContent = islem.ekle === "YAP" ? "Onayla: " + islem.yazi + " sonrasına adım ekle"
@@ -2137,6 +2144,42 @@
     if (u && u.son_kid) ykBasla({ durum: "GERIAL", ref: u.son_kid });
   });
   $("#yk-vazgec").addEventListener("click", function () { ykIslem = null; $("#yk-onay").hidden = true; $("#yk-ekle-alan").hidden = true; $("#yk-adet-alan").hidden = true; });
+  /* İş emri adedi düzeltilirken işlem adımlarının toplam iyi adetleri de aynı ekrandan düzeltilir
+     (kaydı olan, iptal edilmemiş adımlar). Her değişen adım ayrı «Adet düzeltme» kaydı olur. */
+  function ykAdimAdetCiz() {
+    var k = $("#yk-adim-adet-liste"); k.textContent = "";
+    var l = (is && is.a || []).filter(function (x) { var u = sunucu.adimlar[x[0]]; return u && u.durum && u.durum !== "IPTAL"; });
+    if (!l.length) { var p = document.createElement("p"); p.className = "not"; p.textContent = "Bu iş emrinde henüz kaydı olan adım yok."; k.appendChild(p); return; }
+    l.forEach(function (x) {
+      var u = sunucu.adimlar[x[0]] || {}, s = document.createElement("label");
+      s.style.cssText = "display:flex; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid var(--cizgi2)";
+      var ad = document.createElement("span"); ad.style.cssText = "flex:1; min-width:0; font-size:14px";
+      ad.textContent = x[0] + " · " + x[1];
+      var i = document.createElement("input"); i.type = "number"; i.min = "0"; i.step = "1"; i.inputMode = "numeric";
+      i.value = String(u.iyi || 0); i.dataset.no = x[0]; i.dataset.eski = String(u.iyi || 0);
+      i.style.cssText = "width:84px; font:inherit; padding:8px; border-radius:8px; border:1px solid var(--cizgi2); background:var(--yuzey); color:var(--ink)";
+      i.setAttribute("aria-label", "Adım " + x[0] + " toplam iyi adet");
+      s.appendChild(ad); s.appendChild(i); k.appendChild(s);
+    });
+  }
+  function ykAdimAdetDegisen() {
+    return Array.prototype.map.call(document.querySelectorAll("#yk-adim-adet-liste input"), function (i) {
+      return { no: i.dataset.no, eski: parseInt(i.dataset.eski, 10) || 0, yeni: i.value === "" ? NaN : parseInt(i.value, 10) };
+    }).filter(function (x) { return x.yeni !== x.eski; });
+  }
+  function ykAdimAdetGonder(g, grk, x) {
+    var a = (is.a || []).filter(function (y) { return y[0] === x.no; })[0] || [x.no, "", ""];
+    var p = ["MUIF"];
+    function ek(k, v) { if (v !== "" && v != null) p.push(k + ":" + String(v).replace(/[|\n\r]/g, " ")); }
+    ek("KID", yeniKid()); ek("IE", is.ie); ek("KN", is.kn); ek("REV", is.rev);
+    ek("ADET", is.adet); ek("TOP", is.a.length);
+    ek("ADIM", a[0]); ek("AD", a[1]); ek("ALT", a[2]);
+    ek("D", "ADET"); ek("KASE", g.sicil); ek("GRK", grk); ek("ADETDUZ", x.yeni);
+    ek("T", new Date().toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }));
+    return servisPost({ islem: "kayit", jeton: g.jeton, kayit: {
+      ie: is.ie, adim_no: a[0], adim_ad: a[1], durum: "ADET", gerekce: grk, ref: "", metin: p.join("|"),
+      olusma: Date.now(), altyapi: a[2] || "", adet_yeni: x.yeni } });
+  }
   /* İş emri adedi: yönetici iş emrinin plan adedini düzeltir (rota kartı düzeltmesi olarak; her telefonda geçerli) */
   $("#yk-ieadet").addEventListener("click", function () {
     if (!is) return;
@@ -2170,24 +2213,53 @@
     }
     if (ykIslem.sira || ykIslem.paralel || ykIslem.ekle) { siraGonder(g, grk, b, h); return; }
     if (ykIslem.ieAdet) {
-      var ya = parseInt($("#yk-adet-yeni").value, 10);
+      var ya = parseInt($("#yk-adet-yeni").value, 10), adimlar = ykAdimAdetDegisen(), ieDegisti = String(ya) !== String(is.adet);
       if (!(ya > 0)) { h.textContent = "Geçerli bir iş emri adedi yazın."; h.hidden = false; return; }
-      if (String(ya) === String(is.adet)) { h.textContent = "İş emri adedi zaten " + ya + "."; h.hidden = false; return; }
+      if (!ieDegisti && !adimlar.length) { h.textContent = "İş emri adedi zaten " + ya + "; adım adetleri de değişmedi."; h.hidden = false; return; }
+      var hatali = adimlar.filter(function (x) { return isNaN(x.yeni) || x.yeni < 0; })[0];
+      if (hatali) { h.textContent = "Adım " + hatali.no + " için 0 ya da daha büyük bir adet yazın."; h.hidden = false; return; }
+      var asan = Array.prototype.map.call(document.querySelectorAll("#yk-adim-adet-liste input"), function (i) {
+        return { no: i.dataset.no, v: i.value === "" ? 0 : parseInt(i.value, 10) }; }).filter(function (x) { return x.v > ya; });
+      if (asan.length) { h.textContent = "Adım " + asan.map(function (x) { return x.no; }).join(", ") + " adedi iş emri adedinden (" + ya + ") büyük olamaz."; h.hidden = false; return; }
       b.disabled = true;
-      servisPost({ islem: "ieAdet", jeton: g.jeton, ie: is.ie, adet: ya, gerekce: grk,
-                   rota: { kn: is.kn, rev: is.rev, raf: is.raf, adet: is.adet, a: is.aQR || is.a } })
-      .then(function (r) {
+      var yapilan = [], ieSonuc = null;
+      function hataGoster(r, onEk) {
         b.disabled = false;
-        if (!r || !r.ok) {
-          if (r && r.hata === "giris_gerekli") { girisSil(); girisGoster(); }
-          h.textContent = (r && r.mesaj) || "İşlem yapılamadı."; h.hidden = false; return;
-        }
+        if (r && r.hata === "giris_gerekli") { girisSil(); girisGoster(); }
+        h.textContent = (onEk || "") + ((r && r.mesaj) || "İşlem yapılamadı."); h.hidden = false;
+        sunucuYukle().then(function () { if (ykIslem && ykIslem.ieAdet) ykAdimAdetCiz(); });
+      }
+      function ieGonder() {
+        if (!ieDegisti) return Promise.resolve(true);
+        return servisPost({ islem: "ieAdet", jeton: g.jeton, ie: is.ie, adet: ya, gerekce: grk,
+                            rota: { kn: is.kn, rev: is.rev, raf: is.raf, adet: is.adet, a: is.aQR || is.a } })
+          .then(function (r) {
+            if (!r || !r.ok) { hataGoster(r, yapilan.length ? "Adım adetleri yazıldı (" + yapilan.join(", ") + "); iş emri adedi yazılamadı: " : ""); return false; }
+            ieSonuc = r; if (r.rota !== undefined) rotaKartiUygula(r.rota); return true;
+          });
+      }
+      function adimGonder(i) {
+        if (i >= adimlar.length) return Promise.resolve(true);
+        return ykAdimAdetGonder(g, grk, adimlar[i]).then(function (r) {
+          if (!r || !r.ok) { hataGoster(r, "Adım " + adimlar[i].no + ": " + (yapilan.length ? "(yazılanlar: " + yapilan.join(", ") + ") " : "")); return false; }
+          yapilan.push(adimlar[i].no + " → " + adimlar[i].yeni);
+          sunucu.adimlar = r.adimlar || sunucu.adimlar; sunucu.zaman = Date.now(); sunucu.hal = "tamam";
+          return adimGonder(i + 1);
+        });
+      }
+      // Adet düşüyorsa önce adımlar (sunucu, iş emri adedini aşan adım adedini kabul etmez); artıyorsa önce iş emri
+      var dusuyor = !(is.adet > 0) || ya < Number(is.adet);
+      (dusuyor ? adimGonder(0).then(function (t) { return t && ieGonder(); })
+               : ieGonder().then(function (t) { return t && adimGonder(0); }))
+      .then(function (tamam) {
+        if (!tamam) return;
+        b.disabled = false;
         ykIslem = null; $("#yk-onay").hidden = true; $("#yk-adet-alan").hidden = true;
-        if (r.rota !== undefined) rotaKartiUygula(r.rota);
-        $("#yk-yazi").textContent = "İş emri adedi " + (r.onceki == null ? "—" : r.onceki) + " → " + r.adet + " olarak düzeltildi.";
-        adetOzetiCiz();
+        adetOzetiCiz(); yenidenCiz();       // önce çiz: yeniden çizim yönetici yazısını tazeler
+        $("#yk-yazi").textContent = (ieSonuc ? "İş emri adedi " + (ieSonuc.onceki == null ? "—" : ieSonuc.onceki) + " → " + ieSonuc.adet + " olarak düzeltildi. " : "") +
+          (yapilan.length ? "Adım adetleri: " + yapilan.join(" · ") + "." : "");
       }).catch(function () {
-        b.disabled = false; h.textContent = "Bağlantı yok; yönetici işlemleri çevrimiçi yapılır. Tekrar deneyin."; h.hidden = false;
+        hataGoster(null, "Bağlantı yok; yönetici işlemleri çevrimiçi yapılır. " + (yapilan.length ? "Yazılanlar: " + yapilan.join(", ") + ". " : ""));
       });
       return;
     }
@@ -4326,7 +4398,7 @@ const KB = [
   n:"Ses yalnız bilgi içindir; kaydın gidip gitmediğini her zaman ekrandaki yeşil «✓ Gönderildi» yazısından kontrol et.",b:["gonderme"]},
  {id:"tezgah-qr",k:"Tezgah",s:["Tezgah arızalı, iş emri yok, nasıl girerim","tezgah QR'ı ne işe yarar","iş yok tezgah boş"],a:["tezgah qr","tezgah karekod","tezgah durusu","tezgah bos","is yok","is olmadi","servis geldi","bakim girisi","ariza girisi","tezgah calismiyor","durus bitmedi","durus kapanmadi","tezgah durusu bitir","durus nasil biter"],
   y:"Tezgahın kendisi durduğunda (arıza / servis, planlı bakım, enerji kesintisi, iş yok) tezgahın üstündeki <b>tezgah QR</b>'ını okut. Bu kayıt iş emrine bağlı değildir.",
-  d:["Tezgahın üstündeki QR'ı telefonla ya da uygulamadaki <span class=ui>📷 QR</span> ile okut.","Giriş yoksa sicil ve Authenticator kodunu yaz (iş emri girişiyle aynı).","<span class=ui>Duruş nedeni</span>ni seç: A arıza / servis · B bakım · E enerji · <b>I01 İş yok</b> · X99 diğer.","Başlangıç tezgahın durduğu andır; geç giriyorsan gerçek saati yaz (en çok 3 gün geriye).","Tezgah yeniden çalışınca aynı QR'ı okut ve <span class=ui>Duruşu bitir</span>. Bitmiş duruşu tek seferde girmek için «Duruş bitti» kutusunu işaretle."],
+  d:["Tezgahın üstündeki QR'ı telefonla ya da uygulamadaki <span class=ui>📷 QR</span> ile okut.","Giriş yoksa sicil ve Authenticator kodunu yaz (iş emri girişiyle aynı).","<span class=ui>Duruş nedeni</span>ni seç: A arıza / servis · B bakım · E enerji · <b>I01 İş yok</b> · X99 diğer.","Başlangıç tezgahın durduğu andır; geç giriyorsan gerçek saati yaz (iş emri kaydı gibi: aynı gün ya da en çok 4 saat geriye).","Tezgah yeniden çalışınca aynı QR'ı okut ve <span class=ui>Duruşu bitir</span>. Bitmiş duruşu tek seferde girmek için «Duruş bitti» kutusunu işaretle."],
   n:"Tezgahta iş emri QR'ıyla <span class=ui>Başladı</span> (ya da Setup / Devam ediyor) girince o tezgahın açık duruşu kendiliğinden biter; ayrıca bitirmen gerekmez. Tezgahta açık duruş varken yenisi açılmaz; önce bitir. İş emrinde çalışırken duraklarsan iş emri QR'ından «Duraklatıldı» gir.",b:["durus-ariza","durus-bakim","durus-neden"]},
  {id:"durus-ariza",k:"Duraklatma",s:["Tezgah arıza yaptı","makine bozuldu","arıza kodu"],a:["ariza","bozuldu","makine bozuk","alarm","is mili","eksen","carpisma","crash"],
   y:"Tezgah arızasında <span class=ui>Duraklatıldı</span> seçip <b>A</b> ile başlayan uygun arıza kodunu seç.",
