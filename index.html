@@ -604,7 +604,7 @@
           <button type="button" class="tehlike" id="yk-iptal">Adımı iptal et</button>
           <button type="button" id="yk-geri">Son kaydı geri al</button>
           <button type="button" id="yk-adet">Adım adedini düzelt</button>
-          <button type="button" id="yk-ieadet">İş emri adedini düzelt</button>
+          <button type="button" id="yk-ieadet">İş emri / adım adetlerini düzelt</button>
         </div>
         <div class="yk-dugmeler" style="margin-top:8px">
           <button type="button" id="yk-yukari">▲ Yukarı taşı</button>
@@ -1680,7 +1680,7 @@
       : islem.paralel === "KALDIR" ? "Onayla: paraleli kaldır (" + islem.yazi + ")"
       : islem.sira === "TASI" ? "Onayla: " + islem.yazi
       : islem.sira === "GERIAL" ? "Onayla: sıra değişikliğini geri al"
-      : islem.ieAdet ? "Onayla: iş emri adedini düzelt"
+      : islem.ieAdet ? "Onayla: adetleri düzelt"
       : islem.sifirla ? "Onayla: rota kartını sıfırla (tüm kayıtlar kalkar)"
       : islem.durum === "ADET" ? "Onayla: adım adedini düzelt"
       : islem.durum === "IPTAL" ? "Onayla: adımı iptal et"
