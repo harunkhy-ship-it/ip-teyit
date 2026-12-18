@@ -2729,6 +2729,8 @@
       var li = document.createElement("li");
       var z = document.createElement("span");
       z.className = "z"; z.textContent = g.saat;
+      var olay = acilisMi(g.durum) ? g.basZ : g.bitZ;            // geriye dönük kayıt: girilen gün / saat görünür
+      if (olay && g.zaman && g.zaman - olay >= 3600000) z.textContent = tarihSaat(olay).slice(0, 5) + " " + tarihSaat(olay).slice(11);
       var a = document.createElement("span");
       a.style.flex = "1"; a.textContent = "Adım " + g.no + " · " + g.ad;
       var c = document.createElement("span");
