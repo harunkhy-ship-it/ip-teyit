@@ -1572,11 +1572,14 @@
     return t;
   }
   /* Açılış kaydında başlangıç kurala uyuyor mu? → hata metni ya da "" */
+  var YONETICI_GERI_GUN = 60;
   function acilisBasHatasi(bz) {
     if (bz == null) return "Başlangıç tarih ve saatini girin.";
     var simdi = Date.now();
     if (bz > simdi + 5 * 60000) return "Başlangıç saati şu andan ileride (" + tarihSaat(bz) + "). Başlangıç, işe gerçekten başladığınız an olmalı.";
-    if (gunYazi(bz) !== gunYazi(simdi) && simdi - bz > 4 * 3600000) return "Geriye dönük başlangıç yalnız bugün için girilebilir. Önceki güne ait çalışma için yöneticinize bildirin.";
+    if (yoneticiMi(girisOku())) {          // planlama sorumlusu (Master / Admin): önceki günler de (sunucu da denetler)
+      if (simdi - bz > YONETICI_GERI_GUN * 86400000) return "Geriye dönük başlangıç en çok " + YONETICI_GERI_GUN + " gün önceye girilebilir.";
+    } else if (gunYazi(bz) !== gunYazi(simdi) && simdi - bz > 4 * 3600000) return "Geriye dönük başlangıç yalnız bugün için girilebilir. Önceki güne ait çalışma için yöneticinize bildirin.";
     var alt = secili ? acilisAltSinir(secili[0]) : 0;
     if (alt && bz < alt - 60000) return "Başlangıç, bu adımın son kaydından (" + tarihSaat(alt) + ") önce olamaz.";
     return "";
@@ -3053,7 +3056,10 @@
     }
     $("#bas-tarih").disabled = false; $("#bas-saat").disabled = false;
     $(".hizli[data-hedef=bas]").hidden = false;
-    if (basladi) { $("#bas-tarih").max = gunYazi(Date.now()); $("#bas-tarih").min = gunYazi(Date.now() - 4 * 3600000); }
+    if (basladi) {
+      $("#bas-tarih").max = gunYazi(Date.now());
+      $("#bas-tarih").min = gunYazi(Date.now() - (yoneticiMi(girisOku()) ? YONETICI_GERI_GUN * 86400000 : 4 * 3600000));
+    }
     else { $("#bas-tarih").removeAttribute("max"); $("#bas-tarih").removeAttribute("min"); }
     $("#bas-etiket").textContent = basladi ? "Başlangıç (işe başladığınız saat)" : "Başlangıç";
     if (!basladi) $("#bas-geri-not").hidden = true;
