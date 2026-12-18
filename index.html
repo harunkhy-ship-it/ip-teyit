@@ -1581,7 +1581,8 @@
       if (simdi - bz > YONETICI_GERI_GUN * 86400000) return "Geriye dönük başlangıç en çok " + YONETICI_GERI_GUN + " gün önceye girilebilir.";
     } else if (gunYazi(bz) !== gunYazi(simdi) && simdi - bz > 4 * 3600000) return "Geriye dönük başlangıç yalnız bugün için girilebilir. Önceki güne ait çalışma için yöneticinize bildirin.";
     var alt = secili ? acilisAltSinir(secili[0]) : 0;
-    if (alt && bz < alt - 60000) return "Başlangıç, bu adımın son kaydından (" + tarihSaat(alt) + ") önce olamaz.";
+    if (alt && bz < alt - 60000) return "Başlangıç, bu adımın son kaydından (" + tarihSaat(alt) + ") önce olamaz." +
+      (yoneticiMi(girisOku()) ? " Geçmiş çalışmayı girmek için «Tamamlandı» (ya da «Duraklatıldı») seçip başlangıç ve bitişi girin; sonraki kayıtlar onayınızla geri alınır." : "");
     return "";
   }
   /* Geriye dönük bitiş (Duraklatıldı / Tamamlandı / Gün sonu / Süren iş): bitiş kaydı girdiğin anla gelir; işi
@@ -1589,16 +1590,35 @@
      kaydından önce değil. Elle değiştirilen kayda BITELLE:E düşer. */
   function bitElle() { return $("#bit-saat").dataset.elle === "1" || $("#bit-tarih").dataset.elle === "1"; }
   function bitElleSil() { delete $("#bit-saat").dataset.elle; delete $("#bit-tarih").dataset.elle; }
-  /* Planlama sorumlusu (Master / Admin) geriye dönük kapanış: adımın son kaydı girilen bitişten SONRA yanlış saatle
-     girilmiş bir açılışsa (ör. bugün otomatik saatle giden «Başladı»), o kayıt geri alınıp yerine bu kapanış geçer
-     (sunucu gerekçeli GERIAL satırı yazar). → { kid, an, durum } ya da null */
+  /* Planlama sorumlusu (Master / Admin) geriye dönük kapanış (iptal edilip yeniden eklenen rota adımı vb.): adımın
+     girilen bitişten SONRA düşen kayıtları (ör. otomatik saatle giden «Başladı», «Tamamlandı») geri alınıp yerine bu
+     kapanış geçer (sunucu her biri için gerekçeli GERIAL satırı yazar; satırlar silinmez).
+     → { kidler, l: [{k, a, d, i}], an (en geç), adet } ya da null */
   function yerineGecer(bz) {
     if (!secili || bz == null || !durum || (durum.durum !== "TAMAM" && durum.durum !== "DURAKLADI") || !yoneticiMi(girisOku())) return null;
-    var u = sunucu.adimlar && sunucu.adimlar[secili[0]];
-    if (!u || !u.son_kid || u.son_adet || (u.durum !== "BASLADI" && u.durum !== "SETUP")) return null;
-    var alt = acilisAltSinir(secili[0]), bas = kutudanZaman("#bas-tarih", "#bas-saat");
+    var no = secili[0], alt = acilisAltSinir(no), bas = kutudanZaman("#bas-tarih", "#bas-saat");
     if (!alt || bz >= alt - 60000 || bas == null || bas > bz) return null;
-    return { kid: u.son_kid, an: Number(u.son_an || u.zaman) || alt, durum: u.durum };
+    var u = sunucu.adimlar && sunucu.adimlar[no];
+    var l = ((u && u.canli) || []).filter(function (x) { return x.k && x.a - 60000 > bz; });
+    if (!l.length) return null;
+    // Bu telefonda olup tabloda henüz görünmeyen (gönderiliyor) sonraki kayıt varsa bekle
+    var kidler = l.map(function (x) { return x.k; }), hepsi = (u.canli || []).map(function (x) { return x.k; });
+    var bekleyen = adimKayitlari(no).some(function (k) {
+      var z = acilisMi(k.durum) ? (k.basZ || k.zaman) : (k.bitZ || k.zaman);
+      return k.kid && hepsi.indexOf(k.kid) < 0 && (u.kidler || []).indexOf(k.kid) < 0 && z - 60000 > bz;
+    });
+    if (bekleyen) return null;
+    return { kidler: kidler, l: l, an: Math.max.apply(null, l.map(function (x) { return x.a; })),
+             adet: l.reduce(function (t, x) { return t + (x.i || 0); }, 0) };
+  }
+  function yerineYazi(yg) {
+    var adlar = yg.l.slice().sort(function (a, b) { return a.a - b.a; }).map(function (x) {
+      return tarihSaat(x.a) + " «" + (DURUM_AD[x.d] || x.d) + "»"; });
+    return (yg.l.length === 1 ? "Bu adımın " + adlar[0] + " kaydı" : "Bu adımın " + yg.l.length + " kaydı (" + adlar.join(", ") + ")") +
+           " girdiğiniz bitişten sonra. Gönderince " + (yg.l.length === 1 ? "o kayıt" : "bu kayıtlar") +
+           " geri alınır (gerekçesiyle tabloda kalır), yerine bu kayıt (" + tarihSaat(kutudanZaman("#bas-tarih", "#bas-saat")) +
+           " → " + tarihSaat(kutudanZaman("#bit-tarih", "#bit-saat")) + ") geçer." +
+           (yg.adet ? " O kayıtlardaki " + yg.adet + " iyi adet de geri alınır; üretilen adedi bu kayda yazın." : "");
   }
   var yerineOnay = "", yerineKid = "";
   function kapanisBitHatasi(bz) {
@@ -1620,8 +1640,7 @@
     n.style.color = "";
     var yg = bitElle() ? yerineGecer(bz) : null;
     if (yg) {
-      n.textContent = "Bu adımın " + tarihSaat(yg.an) + " «" + (DURUM_AD[yg.durum] || yg.durum) + "» kaydı bu bitişten sonra. " +
-                      "Gönderince o kayıt geri alınır, yerine bu kayıt (" + tarihSaat(kutudanZaman("#bas-tarih", "#bas-saat")) + " → " + tarihSaat(bz) + ") geçer.";
+      n.textContent = yerineYazi(yg);
       n.hidden = false; return;
     }
     if (bitElle() && bz != null && Date.now() - bz >= 60000) {
@@ -2622,7 +2641,7 @@
     // Etiketleme: tek dokunuş — yalnız «Tamamlandı» (kim / ne zaman kaydı)
     var etk = adimTuru(secilenAdim(no)) === "etiket";
     var kpAcik = kp && kp.bu && kp.bu.tur === "acik";
-    var sonD = (adimDurumlari()[no] || {}).durum || "", gsSabah = sonD === "GUNSONU";
+    var sonD = (adimDurumlari()[no] || {}).durum || "", gsSabah = sonD === "GUNSONU" && !yoneticiMi(girisOku());   // yönetici geriye dönük kapanış girebilir
     ["BASLADI", "SETUP", "DURAKLADI", "GUNSONU", "SUREN", "TAMAM"].forEach(function (d) {
       var bb = $("#durum-secim").querySelector('[data-deger="' + d + '"]');
       if (!bb) return;
@@ -3462,6 +3481,7 @@
         this.dataset.oto = "";
         if ((id === "#bas-tarih" || id === "#bas-saat") && acilisMi(durum.durum)) { this.dataset.elle = "1"; basGeriNot(); }
         if ((id === "#bit-tarih" || id === "#bit-saat") && durum.durum && !acilisMi(durum.durum)) { this.dataset.elle = "1"; bitGeriNot(); }
+        if ((id === "#bas-tarih" || id === "#bas-saat") && durum.durum && !acilisMi(durum.durum)) bitGeriNot();   // yönetici geriye dönük kapanış notu
       });
     });
   });
@@ -3756,7 +3776,7 @@
     }
     // Fazla mesai bu kaydın gününe eklenir (her durumda): gg.aa.yyyy
     ek("FMG", buKayitFmg());
-    if (yerineKid) ek("YERINE", yerineKid);           // yönetici geriye dönük kapanış: son açılış kaydının yerine
+    if (yerineKid) ek("YERINE", yerineKid);           // yönetici geriye dönük kapanış: bitişten sonraki kayıtların yerine
     // Üretim adetleri her durumda — girildiyse yazılır
     ek("IYI", $("#iyi").value); ek("HUR", $("#hurda").value);
     var ur = uretimDurumu(secili[0]), buKayit = parseInt($("#iyi").value, 10) || 0;
@@ -3877,7 +3897,7 @@
       hata("Önce " + kpu.gun + " kapanışını girin: «Duraklatıldı · O03» ya da «Tamamlandı». Süren iş yalnız aynı gün girilir."); return;
     }
     var sonGs = (adimDurumlari()[secili[0]] || {}).durum;
-    if (sonGs === "GUNSONU" && !acilisMi(durum.durum)) {
+    if (sonGs === "GUNSONU" && !acilisMi(durum.durum) && !yoneticiMi(girisOku())) {
       hata("Bu adım gün sonunda kapandı. Devam etmek için önce «Başladı / Devam ediyor» (ya da «Setup'ta») girin."); return;
     }
     if (durum.durum === "GUNSONU" && ["BASLADI", "SETUP", "DURAKLADI"].indexOf(sonGs) < 0) {
@@ -3911,15 +3931,13 @@
       if (th) { $("#bit-tarih").scrollIntoView({ behavior: "smooth", block: "center" }); hata(th); return; }
       var yg = yerineGecer(ybz);
       if (yg) {
-        var yAnahtar = yg.kid + "|" + ybz + "|" + kutudanZaman("#bas-tarih", "#bas-saat");
+        var yAnahtar = yg.kidler.join(",") + "|" + ybz + "|" + kutudanZaman("#bas-tarih", "#bas-saat");
         if (yerineOnay !== yAnahtar) {
           yerineOnay = yAnahtar;
-          hata("Bu adımın " + tarihSaat(yg.an) + " «" + (DURUM_AD[yg.durum] || yg.durum) + "» kaydı girdiğiniz bitişten sonra. " +
-               "Gönderirseniz o kayıt geri alınır (gerekçesiyle tabloda kalır) ve yerine bu kayıt geçer. " +
-               "Onaylıyorsanız «Kaydet ve Gönder»e yeniden dokunun.");
+          hata(yerineYazi(yg) + " Onaylıyorsanız «Kaydet ve Gönder»e yeniden dokunun.");
           return;
         }
-        yerineKid = yg.kid;
+        yerineKid = yg.kidler.join(",");
       }
     }
     if (acilisMi(durum.durum) && basElle()) {
