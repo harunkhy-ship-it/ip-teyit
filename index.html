@@ -646,6 +646,7 @@
         </div>
         <p class="not" id="yk-sira-yazi" style="margin:6px 0 0"></p>
         <div class="yk-dugmeler" style="margin-top:12px">
+          <button type="button" class="tehlike" id="yk-adim-sifirla">⟲ Bu adımı sıfırla</button>
           <button type="button" class="tehlike" id="yk-sifirla">⟲ Rota kartını sıfırla (en baştan başlat)</button>
         </div>
         <div id="yk-onay" hidden>
@@ -1143,8 +1144,15 @@
      Kapatılan adımlar bu telefonda saklanır (yalnızca ilerleme göstergesi). */
   function anahtar() { return "muif-teyit:" + (is ? is.ie : "?"); }
   function kayitlariOku() {
-    try { return JSON.parse(localStorage.getItem(anahtar()) || "[]"); }
+    var l;
+    try { l = JSON.parse(localStorage.getItem(anahtar()) || "[]"); }
     catch (e) { return []; }
+    // Yöneticinin geri aldığı kayıtlar (son kaydı geri al, geriye dönük kapanış, adım sıfırlama) bu telefonda da kalkar
+    try {
+      var geri = {}, ad = (typeof sunucu !== "undefined" && sunucu && sunucu.adimlar) || {};
+      Object.keys(ad).forEach(function (n) { (ad[n].geri || []).forEach(function (k) { geri[k] = 1; }); });
+      return l.filter(function (k) { return !k.kid || !geri[k.kid]; });
+    } catch (e) { return l; }
   }
   function kayitYaz(k) {
     try {
@@ -1765,6 +1773,7 @@
     $("#yk-iptal").className = iptal ? "" : "tehlike";
     $("#yk-geri").hidden = iptal || !d;
     $("#yk-adet").hidden = iptal || !d;
+    $("#yk-adim-sifirla").hidden = !d;
     $("#yk-yazi").textContent = !sunucu.zaman ? "Ortak durum okunuyor…"
       : iptal ? "Adım iptal edildi" + (u.iptal_gerekce ? " (gerekçe: " + u.iptal_gerekce + ")" : "") + "."
       : d && u.son_adet ? "Son kayıt: Adet düzeltme · adım durumu " + (DURUM_AD[d] || d) + " · toplam iyi " + (u.iyi || 0)
@@ -1780,7 +1789,8 @@
     $("#yk-adet-etiket").textContent = islem.ieAdet ? "İş emrinin doğru adedi (plan)" : "Adımın doğru toplam iyi adedi";
     $("#yk-adim-adet").hidden = !islem.ieAdet;
     if (islem.ieAdet) ykAdimAdetCiz();
-    $("#yk-sifir-alan").hidden = !islem.sifirla;
+    $("#yk-sifir-alan").hidden = !islem.sifirla && !islem.adimSifirla;
+    $("#yk-sifir-onay").hidden = !islem.sifirla;
     $("#yk-onay").hidden = false; $("#yk-hata").hidden = true;
     $("#yk-gerekce").value = ""; $("#yk-gerekce").focus();
     $("#yk-gonder").textContent = islem.ekle === "YAP" ? "Onayla: " + islem.yazi + " sonrasına adım ekle"
@@ -1791,6 +1801,7 @@
       : islem.sira === "GERIAL" ? "Onayla: sıra değişikliğini geri al"
       : islem.ieAdet ? "Onayla: adetleri düzelt"
       : islem.sifirla ? "Onayla: rota kartını sıfırla (tüm kayıtlar kalkar)"
+      : islem.adimSifirla ? "Onayla: bu adımı sıfırla"
       : islem.durum === "ADET" ? "Onayla: adım adedini düzelt"
       : islem.durum === "IPTAL" ? "Onayla: adımı iptal et"
       : islem.iptalKaldir ? "Onayla: iptali kaldır" : "Onayla: son kaydı geri al";
@@ -2275,6 +2286,41 @@
     $("#yk-sifir-onay").value = ""; $("#yk-sifir-onay").placeholder = is.ie;
     setTimeout(function () { try { $("#yk-sifir-onay").focus(); } catch (e) {} }, 50);
   });
+  /* Bu adımı sıfırla: yalnız seçilen adım en baştan. Sunucu adımın tüm kayıtlarını gerekçeli GERIAL satırlarıyla geri alır
+     (satır silinmez); adım rotada kalır, diğer adımlar değişmez. Bu telefondaki o adıma ait kayıtlar da temizlenir. */
+  $("#yk-adim-sifirla").addEventListener("click", function () {
+    if (!is || !secili) return;
+    var u = sunucu.adimlar[secili[0]] || {};
+    ykBasla({ adimSifirla: true });
+    $("#yk-sifir-not").textContent = "Dikkat: adım " + gNo(secili[0]) + " · " + secili[1] + " için girilmiş TÜM kayıtlar (başlama, duraklama, " +
+      "tamamlama, adet" + (u.iyi ? " — toplam " + u.iyi + " iyi adet" : "") + ") geri alınır; adım hiç kayıt girilmemiş gibi açılır. " +
+      "Satırlar silinmez, gerekçeyle tabloda kalır. Diğer adımlar ve rota sırası değişmez.";
+  });
+  function ykAdimSifirlaGonder(g, grk, b, h) {
+    if (grk.length < 3) { h.textContent = "Gerekçe yazın."; h.hidden = false; return; }
+    var ie = is.ie, no = secili[0];
+    b.disabled = true;
+    servisPost({ islem: "adimSifirla", jeton: g.jeton, ie: ie, adim_no: no, adim_ad: secili[1], gerekce: grk }).then(function (r) {
+      b.disabled = false;
+      if (!r || !r.ok) {
+        if (r && r.hata === "giris_gerekli") { girisSil(); girisGoster(); }
+        h.textContent = (r && r.mesaj) || "Adım sıfırlanamadı."; h.hidden = false; return;
+      }
+      try {
+        var l = JSON.parse(localStorage.getItem("muif-teyit:" + ie) || "[]").filter(function (k) { return k.no !== no; });
+        localStorage.setItem("muif-teyit:" + ie, JSON.stringify(l));
+        kuyrukYaz(kuyrukOku().filter(function (q) { var m = String(q.metin || "");
+          return m.indexOf("|IE:" + ie + "|") < 0 || m.indexOf("|ADIM:" + no + "|") < 0; }));
+      } catch (e) {}
+      ykIslem = null; $("#yk-onay").hidden = true; $("#yk-sifir-alan").hidden = true;
+      sunucu.adimlar = r.adimlar || sunucu.adimlar; sunucu.zaman = Date.now(); sunucu.hal = "tamam";
+      QR_ZAMAN = Date.now(); yerineOnay = "";
+      adetOzetiCiz(); yenidenCiz();
+      $("#yk-yazi").textContent = "Adım " + gNo(no) + " sıfırlandı: " + r.geri + " kayıt geri alındı (tabloda gerekçesiyle duruyor). Adım en baştan girilebilir.";
+    }).catch(function () {
+      b.disabled = false; h.textContent = "Bağlantı yok; yönetici işlemleri çevrimiçi yapılır."; h.hidden = false;
+    });
+  }
   function ykSifirlaGonder(g, grk, b, h) {
     var onay = $("#yk-sifir-onay").value.trim();
     if (onay.toLocaleUpperCase("tr-TR") !== is.ie.toLocaleUpperCase("tr-TR")) {
@@ -2375,6 +2421,7 @@
     }
     if (ykIslem.sira || ykIslem.paralel || ykIslem.ekle) { siraGonder(g, grk, b, h); return; }
     if (ykIslem.sifirla) { ykSifirlaGonder(g, grk, b, h); return; }
+    if (ykIslem.adimSifirla) { ykAdimSifirlaGonder(g, grk, b, h); return; }
     if (ykIslem.ieAdet) {
       var ya = parseInt($("#yk-adet-yeni").value, 10), adimlar = ykAdimAdetDegisen(), ieDegisti = String(ya) !== String(is.adet);
       if (!(ya > 0)) { h.textContent = "Geçerli bir iş emri adedi yazın."; h.hidden = false; return; }
