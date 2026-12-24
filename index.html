@@ -7,6 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="İP Saha">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="ikon-180.png">
+<link rel="icon" type="image/png" href="ikon-192.png">
 <title>Operasyon Teyit Kartı</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
@@ -253,6 +256,19 @@
   .qr-btn + .ayar-btn{margin-left:8px}
   .qr-buyuk{width:100%; margin:0 0 12px; padding:16px; border-radius:var(--r); font:inherit; font-size:17px; font-weight:700;
     background:var(--vurgu); color:#fff; border:none; cursor:pointer}
+  /* numarayla iş ara (QR okumayan telefonlar için) */
+  .ara-kutu{margin:0 0 12px}
+  .ara-ac{width:100%; min-height:48px; border-radius:var(--r); font:inherit; font-size:15px; font-weight:600;
+    background:var(--yuzey); color:var(--vurgu); border:1px solid var(--cizgi2); cursor:pointer}
+  .ara-form{background:var(--yuzey); border:1px solid var(--cizgi); border-radius:var(--r); padding:12px 14px}
+  .ara-form .ara-baslik{margin:0 0 8px; font-weight:700; font-size:14.5px}
+  .ara-satir{display:flex; gap:8px; align-items:stretch}
+  .ara-satir input{flex:1 1 auto; min-width:0}
+  .ara-satir button{flex:0 0 auto; min-height:46px; padding:0 18px; border-radius:9px; font:inherit; font-weight:600;
+    border:1px solid var(--vurgu); background:var(--vurgu); color:var(--vurgu-ink); cursor:pointer}
+  .ara-satir button[disabled]{opacity:.6}
+  .ara-form .islerim{margin:10px 0 0; background:var(--yuzey2)}
+  .tarayici #tr-ara{background:transparent; color:#fff; border:1px solid rgba(255,255,255,.7); font-size:15px; font-weight:600}
   .tarayici{position:fixed; inset:0; z-index:200; background:#000; display:flex; flex-direction:column; align-items:center; justify-content:center}
   .tarayici[hidden]{display:none !important}
   .tarayici video{width:100%; max-height:72vh; object-fit:cover}
@@ -561,6 +577,19 @@
     <div class="kural-uyari kapanis-genel" id="kapanis-genel" hidden></div>
     <div class="ipucu-kutu" id="ipucu-ust" hidden><div class="sat"><span class="amp" aria-hidden="true"><svg viewBox="0 0 52 52" width="52" height="52"><g class="isin" stroke="#FFD43B" stroke-width="2.5" stroke-linecap="round"><path d="M26 4v4M12 9l3 3M40 9l-3 3M6 22h4M46 22h-4"/></g><path class="cam" d="M26 12a10 10 0 0 0-6 18c1.5 1.2 2 2.500 2 4h8c0-1.500.5-2.800 2-4a10 10 0 0 0-6-18z"/><path d="M22 37h8M23.5 41h5" stroke="#E6EDF2" stroke-width="2.5" stroke-linecap="round"/></svg></span><div><span class="bas">Biliyor musunuz?</span><span class="metin"></span></div></div>
       <button type="button" class="anladim" id="ipucu-anladim">Anladım</button></div>
+    <div class="ara-kutu" id="ie-ara" hidden>
+      <button type="button" class="ara-ac" id="ara-ac" hidden>🔎 İş emri / parça no ile ara</button>
+      <div class="ara-form" id="ara-form">
+        <p class="ara-baslik">QR okumuyorsa numarayla açın</p>
+        <div class="ara-satir">
+          <input type="text" id="ara-q" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"
+                 maxlength="40" placeholder="İş emri ya da kalem no" aria-label="İş emri ya da parça (kalem) numarası">
+          <button type="button" id="ara-git">Ara</button>
+        </div>
+        <p class="not" id="ara-not" style="margin-top:8px"></p>
+        <div class="islerim" id="ara-sonuc" hidden></div>
+      </div>
+    </div>
     <div class="islerim" id="islerim" hidden></div>
     <div class="giris-kart" id="giris-kart" hidden>
       <p class="giris-baslik">Giriş — Sicil ve Authenticator kodu</p>
@@ -1047,6 +1076,7 @@
   <video id="tr-video" playsinline muted autoplay></video>
   <div class="cerceve"></div>
   <p id="tr-yazi">İş Planı'ndaki QR'ı çerçeveye alın.</p>
+  <button type="button" id="tr-ara">Okumuyor mu? Numarayla ara</button>
   <button type="button" id="tr-kapat">Vazgeç</button>
 </div>
 
@@ -1443,6 +1473,7 @@
     } else {
       $("#kase").value = "";
     }
+    araGorunum();
     return g;
   }
   function servisPost(govde) {
@@ -1894,6 +1925,85 @@
       k.appendChild(d);
     });
   }
+
+  /* Numarayla ara: kamerası QR'ı okuyamayan telefonda iş emri / kalem (parça) no yazılarak iş açılır.
+     Sunucu bulduğu işin QR yükünü verir; iş QR okutulmuş gibi açılır (kurallar ve kayıt aynen). Yalnız sistemde
+     kaydı olan (daha önce açılmış) işler bulunur; ilk açılış QR iledir. Giriş şart. */
+  var araAcik = false, araIstek = 0;
+  function araVarsayilan() { return "Numaranın bir kısmı yeter (en az 3 harf ya da rakam). Yalnız sistemde daha önce açılmış işler bulunur."; }
+  function araNot(t, hata) { var n = $("#ara-not"); n.textContent = t; n.className = hata ? "hata-yazi" : "not"; }
+  function araGorunum() {
+    var k = $("#ie-ara"); if (!k) return;
+    var g = girisOku(), acik = !!g && (ornekMi || araAcik);
+    k.hidden = !g;
+    $("#ara-form").hidden = !acik;
+    $("#ara-ac").hidden = !g || acik;
+    if (acik && !$("#ara-not").textContent) araNot(araVarsayilan(), false);
+  }
+  function araAc() {
+    if (!girisOku()) {
+      tarayiciKapat();
+      var h = $("#g-hata"); h.textContent = "Numarayla iş aramak için önce giriş yapın."; h.hidden = false;
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    tarayiciKapat();
+    araAcik = true; araGorunum();
+    var k = $("#ie-ara"); if (k) k.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(function () { try { $("#ara-q").focus(); } catch (e) {} }, 350);
+  }
+  function araCiz(l, q) {
+    var s = $("#ara-sonuc"); s.textContent = "";
+    if (!l.length) {
+      s.hidden = true;
+      araNot("«" + q + "» ile eşleşen iş bulunamadı. Numarayı kontrol edin. İş sistemde henüz hiç açılmamışsa ilk açılış " +
+             "İş Planı'ndaki QR ile yapılır (başka bir arkadaşın telefonu da okutabilir).", true);
+      return;
+    }
+    araNot(l.length + " iş bulundu — açmak için dokunun.", false);
+    s.hidden = false;
+    l.forEach(function (x) {
+      var d = document.createElement("div"); d.className = "is-satir";
+      var t = document.createElement("span");
+      t.textContent = x.ie + (x.kn ? " · " + x.kn : "");
+      var a = document.createElement("small");
+      a.textContent = x.son ? "Son hareket: " + x.son : "Planlamanın rota kartı";
+      t.appendChild(a); d.appendChild(t);
+      var b = document.createElement("button"); b.type = "button"; b.textContent = "Aç →";
+      b.addEventListener("click", function () {
+        if (yuktenAc(x.yuk)) {
+          $("#ara-q").value = ""; s.hidden = true; s.textContent = ""; araNot(araVarsayilan(), false);
+          araAcik = false; araGorunum();
+        } else araNot("Bu iş açılamadı. QR ile deneyin.", true);
+      });
+      d.appendChild(b); s.appendChild(d);
+    });
+  }
+  function araYap() {
+    var g = girisOku(), q = $("#ara-q").value.trim(), b = $("#ara-git");
+    $("#ara-sonuc").hidden = true;
+    if (!g) { araNot("Önce giriş yapın.", true); return; }
+    if (q.replace(/[^0-9A-Za-zÇĞİÖŞÜçğıöşü]/g, "").length < 3) { araNot("En az 3 harf ya da rakam yazın.", true); return; }
+    if (navigator.onLine === false) { araNot("İnternet yok; arama için bağlantı gerekir. QR'ı okutarak da açabilirsiniz.", true); return; }
+    var no = ++araIstek;
+    b.disabled = true; b.textContent = "Aranıyor…"; araNot("Aranıyor…", false);
+    servisPost({ islem: "isAra", jeton: g.jeton, q: q }).then(function (r) {
+      if (no !== araIstek) return;
+      b.disabled = false; b.textContent = "Ara";
+      if (r && r.hata === "giris_gerekli") { girisSil(); girisGoster(); return; }
+      if (!r || !r.ok) { araNot((r && r.mesaj) || "Arama yapılamadı.", true); return; }
+      girisCevabi(r);
+      araCiz(r.sonuc || [], q);
+    }).catch(function () {
+      if (no !== araIstek) return;
+      b.disabled = false; b.textContent = "Ara";
+      araNot("Bağlantı yok ya da servis cevap vermedi. Tekrar deneyin.", true);
+    });
+  }
+  $("#ara-git").addEventListener("click", araYap);
+  $("#ara-q").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); araYap(); } });
+  $("#ara-ac").addEventListener("click", araAc);
+  $("#tr-ara").addEventListener("click", araAc);
 
   /* Sayfa içi QR okuyucu: ana ekrana eklenen uygulamada QR buradan okutulur (giriş korunur). */
   var trAkis = null, trDongu = 0;
@@ -2798,6 +2908,7 @@
     $("#qr-tara-buyuk").hidden = !ornekMi;
     if (typeof kapanisGenelCiz === "function") kapanisGenelCiz();
     if (typeof islerimCiz === "function") islerimCiz();
+    araGorunum();
     $("#adet-ozet").textContent = "Planlanan adet: " + (is.adet != null ? is.adet : "—");
   }
 
@@ -4493,7 +4604,11 @@ const KB = [
  {id:"qr-okunmuyor",k:"QR",s:["QR okunmuyor","kamera QR'ı görmüyor","bağlantı açılmıyor"],a:["okunmuyor","okumuyor","kamera","gormuyor","acilmiyor","baglanti acilmiyor","qr"],
   y:"Kamerayı QR'a düz ve yakın tut; ışık yansımasını önle.",
   d:["Telefonun kamera uygulamasını aç, QR'ı ekranın ortasına al.","Çıkan bağlantıya (bildirime) dokun.","Okumuyorsa kâğıdın buruşuk ya da ıslak olmadığına bak; diğer QR'ı (rota kartındaki) dene."],
-  i:"İkisi de okunmuyorsa İP'nin yeniden basılması için planlamaya söyle.",b:["qr-nerede"]},
+  i:"İkisi de okunmuyorsa sayfadaki <span class=ui>🔎 İş emri / parça no ile ara</span> ile numarayı yazıp işi aç; o da bulamazsa İP'nin yeniden basılması için planlamaya söyle.",b:["numarayla-ac","qr-nerede"]},
+ {id:"numarayla-ac",k:"QR",s:["QR okumuyorsa işi nasıl açarım","numara yazarak iş açmak","iş emri numarasıyla ara","parça numarasıyla iş bulmak"],a:["numarayla ara","numara","numara yaz","is emri no","parca no","kalem no","ara","arama","yazarak ac","qr olmadan","qr okumuyor"],
+  y:"QR okunmuyorsa işi iş emri ya da parça (kalem) numarasını yazarak açabilirsin.",
+  d:["Önce giriş yap (QR'sız da giriş gerekir).","Sayfanın üstündeki <span class=ui>🔎 İş emri / parça no ile ara</span> kutusuna numaranın bir kısmını yaz (en az 3 harf ya da rakam); kamera ekranındaysan <span class=ui>Okumuyor mu? Numarayla ara</span>'ya dokun.","Çıkan listede işi bul, <span class=ui>Aç →</span>'a dokun; iş QR okutulmuş gibi açılır."],
+  n:"Yalnız sistemde daha önce açılmış (en az bir kaydı olan) işler bulunur. İlk açılış QR ile yapılır; bu telefon okuyamıyorsa bir arkadaşının telefonu bir kez okutsun, sonra herkes numarayla bulur.",b:["qr-okunmuyor","qr-nerede","islerim"]},
  {id:"kase",k:"QR",s:["Kâğıda kaşe basmaya devam edecek miyim","ONAY KAŞE sütunu"],a:["kase","kaşe","onay","kagit","imza","muhur"],
   y:"Evet. Kâğıttaki <b>ONAY / KAŞE</b> sütununa kaşe basma uygulaması aynen sürer.",b:["qr-nerede"]},
  {id:"durumlar",k:"Adım",s:["Başladı Setup Duraklatıldı Tamamlandı ne demek","durumlar ne anlama geliyor","hangi durumu seçmeliyim"],a:["durum","basladi","setup","duraklatildi","tamamlandi","secmeliyim","anlami","ne demek"],
@@ -4799,6 +4914,7 @@ const SOZLUK = [
  ["Gün sonu","gun sonu",["gün sonu","gunsonu","çıkış","erken çıkış","akşam çıkış","eve gidiyorum","mesai bitti"]],
  ["Süren iş","suren is",["süren iş","tezgah çalışmaya devam","makine çalışmaya devam","gözetimsiz","ışıksız","gece çalışıyor","tezgah çalışıyor","seri iş devam"]],
  ["Kapanış","kapanis",["kapanış","akşam kaydı","çıkış kaydı","kapatmayı unuttum","kapanış girilmemiş","kapanış eksik","gün sonu kaydı"]],
+ ["Numarayla ara","numarayla ara",["numarayla ara","numara ile ara","numara yazarak","numara yazıp","iş emri numarası yazarak","iş emri numarasıyla","parça numarasıyla","parça no ile","kalem noyla","kalem numarası","qr olmadan","qr'sız","kamera okumuyor","kameram okumuyor","kamera kalitesi","kamera kötü","kamerası kötü","qr okuyamıyorum","qr okunmuyor ama","elle yazarak","elle gir","elle iş aç","işi arayarak","iş arama","iş bul","işi bulamıyorum"]],
  ["QR saati","qr saati",["giriş saati","başlangıç saati","geliş saati","işe geliş","saat değişmiyor","QR saati"]],
  ["Başlangıç önerisi","baslangic saati",["başlangıç saati nereden","önceki saat geliyor","önceki saat","önceki saati","önceki kaydın saati","başlangıç önceki","saat önceki kayıttan","başlangıç neden","önerilen saat"]],
  ["Geriye dönük başlangıç","geriye donuk",["geriye dönük","geri tarihli","geç girdim","sonradan başladı","önce başladım","başlangıcı düzelt","başlama saatini değiştir","geç okuttum","qr geç","geç okuttum qr"]],
