@@ -750,6 +750,7 @@ async function sunucudanAl() {
       if (D[s] && D[s][no] != null && (D[s][no] === (eskiS || "") )) delete D[s][no];
       (S[s] = S[s] || {})[no] = v;
     }));
+    if (r.kapali) ada("🔒", "s", "Kontrol kapatılmış · yalnız izlenir", null, 5000);
     if (JSON.stringify(S) !== once) { sakla(); if (!document.querySelector(".kart.secim")) { if (!deger(si, oi)) oi = ilkBos(); ciz(); } }
   } catch (e) { if (e.giris) { localStorage.removeItem("kal-giris"); G = null; girisCiz(); } }
 }
@@ -772,9 +773,9 @@ async function gonder_(sessiz) {
   try {
     const hepsi = []; gid.forEach(x => Object.keys(x.d).forEach(no => hepsi.push({s: x.s, no: no.split("@")[0], y: +no.split("@")[1] || 0, a: no, v: x.d[no], z: (Z[x.s] || {})[no] || 0})));
     for (let i = 0; i < hepsi.length; i += 500) {
-      const l = hepsi.slice(i, i + 500), olculer = {};
-      P.o.forEach(o => { if (l.some(x => x.a === o[0])) olculer[o.no] = [o[1], o[2], o[3], o[4], tur(o), o[6], o[9] || 1]; });
-      await servis({islem: "kayit", jeton: G.jeton, plan: {p: P.p, ie: P.ie, kn: P.kn, rev: P.rev, pa: P.pa}, olculer, kayitlar: l});
+      const l = hepsi.slice(i, i + 500), olculer = {}, sira = [];      // plandaki bütün ölçüler gider: girilmeyenler Drive'da EKSİK görünür
+      P.o.forEach(o => { if (o.yer < 2) sira.push(o.no); olculer[o.no] = [o[1], o[2], o[3], o[4], tur(o), o[6], o[9] || 1]; });
+      await servis({islem: "kayit", jeton: G.jeton, plan: {p: P.p, ie: P.ie, kn: P.kn, rev: P.rev, pa: P.pa, ks: P.ks, n: KIS.n, kisim: KIS.var.length}, seriler: P.s, sira, olculer, kayitlar: l});
       l.forEach(x => (S[x.s] = S[x.s] || {})[x.a] = x.v); sakla();
     }
     const n = gid.reduce((a, x) => a + Object.keys(x.d).length, 0);
